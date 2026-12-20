@@ -1,0 +1,88 @@
+name: Release
+
+# Reusable workflow: on a `vX.Y.Z` tag, checks that the tag matches the
+# plugin header version and the readme "Stable tag", builds the zip and
+# publishes it as a GitHub release.
+#
+# The calling job must grant `permissions: contents: write`.
+
+on:
+  workflow_call:
+    inputs:
+      slug:
+        description: Plugin slug. Defaults to the repository name.
+        type: string
+        required: false
+        default: ''
+      main-file:
+        description: Main plugin file. Defaults to "<slug>.php".
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Check versions
+        id: version
+        env:
+          INPUT_SLUG: ${{ inputs.slug }}
+          INPUT_MAIN_FILE: ${{ inputs.main-file }}
+        run: |
+          SLUG="${INPUT_SLUG:-${GITHUB_REPOSITORY#*/}}"
+          MAIN_FILE="${INPUT_MAIN_FILE:-$SLUG.php}"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+
+          if [ ! -f "$MAIN_FILE" ]; then
+            echo "::error::Main plugin file '$MAIN_FILE' not found."
+            exit 1
+          fi
+
+          HEADER_VERSION=$(grep -m1 -iE '^[[:space:]/*#@]*Version:' "$MAIN_FILE" \
+            | sed -E 's/.*Version:[[:space:]]*//I' | tr -d '[:space:]')
+
+          if [ "$HEADER_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error file=$MAIN_FILE::Header version ($HEADER_VERSION) does not match tag ($TAG_VERSION)."
+            exit 1
+          fi
+
+          if [ -f readme.txt ]; then
+            STABLE_TAG=$(grep -m1 -iE '^Stable tag:' readme.txt \
+              | sed -E 's/^Stable tag:[[:space:]]*//I' | tr -d '[:space:]')
+
+            if [ "$STABLE_TAG" != "$TAG_VERSION" ]; then
+              echo "::error file=readme.txt::Stable tag ($STABLE_TAG) does not match tag ($TAG_VERSION)."
+              exit 1
+            fi
+          fi
+
+          echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
+          echo "Version $TAG_VERSION is consistent."
+
+      - name: Build zip
+        env:
+          SLUG: ${{ steps.version.outputs.slug }}
+        run: |
+          git archive --format=zip --prefix="$SLUG/" -o "$SLUG.zip" HEAD
+          unzip -l "$SLUG.zip"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.version.outputs.slug }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$SLUG.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

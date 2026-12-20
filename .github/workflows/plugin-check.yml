@@ -1,0 +1,84 @@
+name: Plugin Check
+
+# Reusable workflow: builds the distributable package of the calling plugin
+# (git archive, so `export-ignore` rules in .gitattributes apply), runs the
+# official Plugin Check on that package and uploads it as an artifact.
+
+on:
+  workflow_call:
+    inputs:
+      slug:
+        description: Plugin slug. Defaults to the repository name.
+        type: string
+        required: false
+        default: ''
+      categories:
+        description: >-
+          Comma-separated Plugin Check categories to run. Empty runs all of
+          them. For a plugin that will never be published, use for example
+          "security,performance,accessibility,general".
+        type: string
+        required: false
+        default: ''
+      exclude-checks:
+        description: Comma-separated checks to exclude.
+        type: string
+        required: false
+        default: ''
+      ignore-warnings:
+        description: Do not report warnings.
+        type: boolean
+        required: false
+        default: false
+      strict:
+        description: Treat warnings as errors.
+        type: boolean
+        required: false
+        default: false
+      wp-version:
+        description: WordPress version used for the runtime checks.
+        type: string
+        required: false
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  plugin-check:
+    name: Plugin Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Build distributable package
+        id: build
+        env:
+          INPUT_SLUG: ${{ inputs.slug }}
+        run: |
+          SLUG="${INPUT_SLUG:-${GITHUB_REPOSITORY#*/}}"
+          mkdir -p "build/$SLUG"
+          git archive --format=tar HEAD | tar -x -C "build/$SLUG"
+          echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
+          echo "Package content:"
+          find "build/$SLUG" -type f | sort
+
+      - name: Run Plugin Check
+        uses: wordpress/plugin-check-action@v1
+        with:
+          build-dir: ./build/${{ steps.build.outputs.slug }}
+          categories: ${{ inputs.categories }}
+          exclude-checks: ${{ inputs.exclude-checks }}
+          ignore-warnings: ${{ inputs.ignore-warnings }}
+          strict: ${{ inputs.strict }}
+          wp-version: ${{ inputs.wp-version }}
+
+      - name: Upload package for manual testing
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.build.outputs.slug }}
+          path: build/
+          retention-days: 7

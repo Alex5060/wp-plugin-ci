@@ -1,0 +1,43 @@
+name: PHP lint
+
+# Reusable workflow: checks the syntax of every PHP file of the calling
+# repository against several PHP versions.
+
+on:
+  workflow_call:
+    inputs:
+      php-versions:
+        description: JSON array of PHP versions to lint against.
+        type: string
+        required: false
+        default: '["7.4", "8.1", "8.3"]'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: PHP ${{ matrix.php-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ${{ fromJSON(inputs.php-versions) }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          coverage: none
+          tools: none
+
+      - name: Lint PHP files
+        run: |
+          find . \
+            \( -path ./.git -o -path ./vendor -o -path ./node_modules \) -prune \
+            -o -name '*.php' -print0 \
+            | xargs -0 -r -n1 php -l
