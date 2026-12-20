@@ -81,8 +81,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SLUG: ${{ steps.version.outputs.slug }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$SLUG.zip" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
-            --verify-tag
+          # The release may already exist if it was published by hand from
+          # the GitHub UI: in that case only attach (or replace) the zip.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists: attaching $SLUG.zip."
+            gh release upload "$GITHUB_REF_NAME" "$SLUG.zip" \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$SLUG.zip" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
